@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IPTV Player</title>
+    <!-- HLS.js for stream compatibility -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        :root {
+            --bg-color: #0f0f0f;
+            --sidebar-bg: #181818;
+            --text-color: #e0e0e0;
+            --text-muted: #aaaaaa;
+            --accent-color: #3ea6ff;
+            --hover-color: #303030;
+            --border-color: #303030;
+            --danger-color: #ff5252;
+        }
+
+        body {
+            margin: 0;
+            font-family: Roboto, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Video Player Area */
+        #player-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: #000;
+            position: relative;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            max-height: 100vh;
+            outline: none;
+        }
+
+        /* Sidebar Channel List */
+        #sidebar {
+            width: 350px;
+            background-color: var(--sidebar-bg);
+            display: flex;
+            flex-direction: column;
+            border-left: 1px solid var(--border-color);
+            min-width: 300px;
+        }
+
+        #controls {
+            padding: 15px;
+            background-color: var(--sidebar-bg);
+            border-bottom: 1px solid var(--border-color);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            z-index: 10;
+        }
+
+        .search-wrapper {
+            position: relative;
+        }
+
+        #search-input {
+            width: 100%;
+            padding: 10px 10px 10px 35px;
+            border-radius: 20px;
+            border: 1px solid #444;
+            background: #121212;
+            color: white;
+            box-sizing: border-box;
+            outline: none;
+            font-size: 14px;
+        }
+
+        #search-input:focus {
+            border-color: var(--accent-color);
+        }
+
+        /* Search Icon */
+        .search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #888;
+            font-size: 14px;
+            pointer-events: none;
+        }
+
+        #channel-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0;
+            margin: 0;
+            list-style: none;
+        }
+
+        /* Scrollbar styling */
+        #channel-list::-webkit-scrollbar {
+            width: 8px;
+        }
+        #channel-list::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 4px;
+        }
+        #channel-list::-webkit-scrollbar-track {
+            background: #181818;
+        }
+
+        .channel-item {
+            padding: 10px 15px;
+            border-bottom: 1px solid #222;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            transition: background 0.2s;
+        }
+
+        .channel-item:hover {
+            background-color: var(--hover-color);
+        }
+
+        .channel-item.active {
+            background-color: #2a2a2a;
+            border-left: 4px solid var(--accent-color);
+        }
+
+        .channel-logo-container {
+            width: 40px;
+            height: 40px;
+            background: #000;
+            border-radius: 50%;
+            margin-right: 15px;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .channel-logo {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .channel-info {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            flex: 1;
+        }
+
+        .channel-name {
+            font-weight: 500;
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: #fff;
+        }
+
+        .channel-group {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 3px;
+        }
+
+        /* Overlays (Loading / Error) */
+        .overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.85);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        #loading-overlay { display: flex; } /* Default state */
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--accent-color);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .error-title {
+            color: var(--danger-color);
+            font-size: 18px;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        .error-desc {
+            color: #ccc;
+            font-size: 14px;
+            max-width: 400px;
+            line-height: 1.5;
+            margin-bottom: 20px;
+        }
+
+        button.retry-btn {
+            background: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        
+        button.retry-btn:hover { background: #3395ff; }
+        
+        button.copy-btn {
+            background: #333;
+            color: white;
+            border: 1px solid #555;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+            font-size: 12px;
+        }
+
+        #empty-state {
+            padding: 20px;
+            text-align: center;
+            color: #666;
+            display: none;
+        }
+
+        /* Mobile Responsive */
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            #player-container { height: 40vh; flex: none; }
+            #sidebar { width: 100%; flex: 1; border-left: none; border-top: 1px solid var(--border-color); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="player-container">
+        <video id="video" controls autoplay></video>
+        
+        <!-- Loading Overlay -->
+        <div id="loading-overlay" class="overlay">
+            <div class="spinner"></div>
+            <div id="loading-text">Initializing...</div>
+        </div>
+
+        <!-- Video Error Overlay -->
+        <div id="video-error-overlay" class="overlay">
+            <div class="error-title">Stream Unavailable</div>
+            <div id="video-error-msg" class="error-desc">Error details here</div>
+            <button class="retry-btn" onclick="retryStream()">Retry Connection</button>
+            <button class="copy-btn" onclick="copyStreamUrl()">Copy Stream URL</button>
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <div id="controls">
+            <div class="search-wrapper">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="search-input" placeholder="Search channels (e.g., 'BBC', 'News')...">
+            </div>
+            <div style="font-size: 11px; color: #666; margin-top: 5px; text-align: right;">
+                <span id="channel-count">0</span> channels found
+            </div>
+        </div>
+        <ul id="channel-list"></ul>
+        <div id="empty-state">No channels found</div>
+    </div>
+
+    <script>
+        const PLAYLIST_URL = 'https://iptv-org.github.io/iptv/index.language.m3u';
+        // Use a CORS proxy to bypass browser restrictions on fetching the playlist
+        const PROXY_URL = 'https://api.allorigins.win/raw?url=';
+        // Use a specialized proxy for video streams (better handling of large files/chunks)
+        const STREAM_PROXY_PREFIX = 'https://corsproxy.io/?';
+        
+        const video = document.getElementById('video');
+        const channelList = document.getElementById('channel-list');
+        const searchInput = document.getElementById('search-input');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingText = document.getElementById('loading-text');
+        const videoErrorOverlay = document.getElementById('video-error-overlay');
+        const videoErrorMsg = document.getElementById('video-error-msg');
+        const countDisplay = document.getElementById('channel-count');
+        const emptyState = document.getElementById('empty-state');
+        
+        let allChannels = [];
+        let hls;
+        let currentChannelUrl = '';
+        let isUsingProxy = false;
+
+        // --- 1. Robust Playlist Loading ---
+        async function loadPlaylist() {
+            showLoading("Downloading playlist...");
+            
+            try {
+                // Try fetching directly first
+                let response = await fetch(PLAYLIST_URL);
+                if (!response.ok) throw new Error("Direct fetch failed");
+                let text = await response.text();
+                parseM3U(text);
+            } catch (directError) {
+                console.warn("Direct fetch failed, trying proxy...", directError);
+                try {
+                    // Fallback to Proxy
+                    let response = await fetch(PROXY_URL + encodeURIComponent(PLAYLIST_URL));
+                    if (!response.ok) throw new Error("Proxy fetch failed");
+                    let text = await response.text();
+                    parseM3U(text);
+                } catch (proxyError) {
+                    console.error("All fetch attempts failed", proxyError);
+                    showVideoError("Could not load channel list. Check your internet connection or try again later.");
+                    loadingOverlay.style.display = 'none';
+                }
+            }
+        }
+
+        // --- 2. Parser Logic ---
+        function parseM3U(data) {
+            showLoading("Parsing channels...");
+            const lines = data.split('\n');
+            let currentChannel = {};
+            allChannels = [];
+            
+            for (let line of lines) {
+                line = line.trim();
+                if (line.startsWith('#EXTINF:')) {
+                    const info = line.substring(8);
+                    const nameParts = info.split(',');
+                    currentChannel.name = nameParts[nameParts.length - 1].trim();
+                    
+                    const logoMatch = info.match(/tvg-logo="([^"]*)"/);
+                    currentChannel.logo = logoMatch ? logoMatch[1] : null;
+
+                    const groupMatch = info.match(/group-title="([^"]*)"/);
+                    currentChannel.group = groupMatch ? groupMatch[1] : 'General';
+                } else if (line.startsWith('http')) {
+                    currentChannel.url = line;
+                    allChannels.push(currentChannel);
+                    currentChannel = {}; 
+                }
+            }
+
+            loadingOverlay.style.display = 'none';
+            renderChannels(allChannels);
+        }
+
+        // --- 3. Rendering ---
+        function renderChannels(channels) {
+            channelList.innerHTML = '';
+            countDisplay.textContent = channels.length;
+            
+            if (channels.length === 0) {
+                emptyState.style.display = 'block';
+                return;
+            } else {
+                emptyState.style.display = 'none';
+            }
+
+            // Performance: Render first 200 items initially
+            const limit = 200; 
+            const displayChannels = channels.slice(0, limit);
+            const fragment = document.createDocumentFragment();
+
+            displayChannels.forEach((channel) => {
+                const li = document.createElement('li');
+                li.className = 'channel-item';
+                li.onclick = () => playChannel(channel, li);
+
+                const logoSrc = channel.logo || '';
+                const logoHtml = logoSrc 
+                    ? `<img src="${logoSrc}" class="channel-logo" loading="lazy" onerror="this.style.display='none'">` 
+                    : `<span style="color:#555; font-size: 20px;">TV</span>`;
+                
+                li.innerHTML = `
+                    <div class="channel-logo-container">
+                        ${logoHtml}
+                    </div>
+                    <div class="channel-info">
+                        <span class="channel-name">${channel.name}</span>
+                        <span class="channel-group">${channel.group}</span>
+                    </div>
+                `;
+                fragment.appendChild(li);
+            });
+
+            channelList.appendChild(fragment);
+
+            if (channels.length > limit) {
+                const notice = document.createElement('div');
+                notice.style.padding = '15px';
+                notice.style.textAlign = 'center';
+                notice.style.color = '#666';
+                notice.style.fontSize = '12px';
+                notice.innerText = `Showing first ${limit} matches. Use search to find more.`;
+                channelList.appendChild(notice);
+            }
+        }
+
+        // --- 4. Playback Logic (Auto-Proxy Fix) ---
+        function playChannel(channel, element) {
+            currentChannelUrl = channel.url;
+            isUsingProxy = false; // Reset proxy state for new channel
+            
+            // UI Resets
+            videoErrorOverlay.style.display = 'none';
+            loadingOverlay.style.display = 'flex';
+            loadingText.textContent = "Connecting to stream...";
+            
+            document.querySelectorAll('.channel-item').forEach(el => el.classList.remove('active'));
+            if(element) element.classList.add('active');
+
+            if (Hls.isSupported()) {
+                setupHls(currentChannelUrl);
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                // Safari Fallback
+                video.src = currentChannelUrl;
+                
+                // Safari Error Listener for Proxy Retry
+                const errorHandler = function() {
+                    video.removeEventListener('error', errorHandler);
+                    if (!isUsingProxy) {
+                        isUsingProxy = true;
+                        showLoading("Retrying via Secure Proxy...");
+                        video.src = STREAM_PROXY_PREFIX + encodeURIComponent(currentChannelUrl);
+                    } else {
+                        showVideoError("Playback failed. This stream may be offline.");
+                    }
+                };
+                video.addEventListener('error', errorHandler);
+                
+                video.addEventListener('loadedmetadata', function() {
+                    loadingOverlay.style.display = 'none';
+                    video.play();
+                });
+            } else {
+                showVideoError("Your browser does not support HLS playback.");
+            }
+        }
+
+        function setupHls(url) {
+            if (hls) {
+                hls.destroy();
+            }
+            
+            hls = new Hls({
+                enableWorker: true,
+                lowLatencyMode: true,
+            });
+
+            hls.loadSource(url);
+            hls.attachMedia(video);
+            
+            hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                loadingOverlay.style.display = 'none';
+                video.play().catch(e => console.log("Auto-play prevented by browser policy"));
+            });
+
+            hls.on(Hls.Events.ERROR, function (event, data) {
+                if (data.fatal) {
+                    switch (data.type) {
+                        case Hls.ErrorTypes.NETWORK_ERROR:
+                            console.warn("Network error encountered:", data);
+                            // --- AUTO-PROXY FALLBACK ---
+                            if (!isUsingProxy) {
+                                console.log("Direct connection failed. Switching to Proxy...");
+                                isUsingProxy = true;
+                                showLoading("Stream blocked. Switching to Secure Proxy...");
+                                // Recursive call with proxy URL
+                                setupHls(STREAM_PROXY_PREFIX + encodeURIComponent(currentChannelUrl));
+                            } else {
+                                // Proxy also failed
+                                hls.destroy();
+                                showVideoError("Stream Unavailable.<br><br>The channel is either offline or blocking all connections (including proxies).");
+                            }
+                            break;
+                        case Hls.ErrorTypes.MEDIA_ERROR:
+                            console.warn("Media error, trying to recover...");
+                            hls.recoverMediaError();
+                            break;
+                        default:
+                            console.error("Fatal error", data);
+                            hls.destroy();
+                            showVideoError("Fatal Stream Error.");
+                            break;
+                    }
+                }
+            });
+        }
+
+        // --- Helpers ---
+        function showLoading(msg) {
+            loadingOverlay.style.display = 'flex';
+            loadingText.textContent = msg;
+            videoErrorOverlay.style.display = 'none';
+        }
+
+        function showVideoError(msg) {
+            videoErrorOverlay.style.display = 'flex';
+            videoErrorMsg.innerHTML = msg;
+            loadingOverlay.style.display = 'none';
+        }
+
+        function retryStream() {
+            if (currentChannelUrl) {
+                // Manually trigger a retry, resetting proxy state to try direct first again
+                isUsingProxy = false; 
+                playChannel({ url: currentChannelUrl, name: 'Retry' }, document.querySelector('.channel-item.active'));
+            }
+        }
+
+        function copyStreamUrl() {
+            if (currentChannelUrl) {
+                const el = document.createElement('textarea');
+                el.value = currentChannelUrl;
+                document.body.appendChild(el);
+                el.select();
+                document.execCommand('copy');
+                document.body.removeChild(el);
+                alert("URL copied! You can try opening this link in VLC Player.");
+            }
+        }
+
+        // Search Logic
+        let searchTimeout;
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            const term = e.target.value.toLowerCase();
+            
+            searchTimeout = setTimeout(() => {
+                if (!term) {
+                    renderChannels(allChannels);
+                    return;
+                }
+                const filtered = allChannels.filter(ch => 
+                    (ch.name && ch.name.toLowerCase().includes(term)) || 
+                    (ch.group && ch.group.toLowerCase().includes(term))
+                );
+                renderChannels(filtered);
+            }, 300);
+        });
+
+        // Start
+        loadPlaylist();
+    </script>
+</body>
+</html>
